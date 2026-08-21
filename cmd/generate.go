@@ -53,9 +53,10 @@ var generateCmd = &cobra.Command{
 			}
 
 			if isPlay {
-				tts.PlayAudioMalgo(filepath)
+				if err := tts.PlayAudioSync(filepath); err != nil {
+					fmt.Fprintln(os.Stderr, "Error playing audio:", err)
+				}
 			}
-
 		} else {
 			err := tts.GenerateAudio(text, voice, filepath)
 
@@ -66,7 +67,9 @@ var generateCmd = &cobra.Command{
 			}
 
 			if isPlay {
-				tts.PlayAudioMalgo(filepath)
+				if err := tts.PlayAudioSync(filepath); err != nil {
+					fmt.Fprintln(os.Stderr, "Error playing audio:", err)
+				}
 			}
 		}
 

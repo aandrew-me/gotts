@@ -2,63 +2,77 @@ package tts
 
 import (
 	"os"
-
+	"sync"
 	"time"
 
-	"github.com/gopxl/beep/mp3"
 	"github.com/gopxl/beep/v2"
+	"github.com/gopxl/beep/v2/mp3"
 	"github.com/gopxl/beep/v2/speaker"
-
 )
 
-func PlayAudio(file string) error {
-    
-    f, err := os.Open(file)
-    if err != nil {
-        return err
-    }
-    streamer, format, err := mp3.Decode(f)
-    if err != nil {
-        return err
-    }
-    // Do not defer streamer.Close() here, close after playback finishes.
+var (
+	speakerInitOnce   sync.Once
+	speakerSampleRate beep.SampleRate = 44100
+)
 
-    speaker.Init(beep.SampleRate(format.SampleRate), format.SampleRate.N(time.Second/10))
-
-    done := make(chan bool)
-    speaker.Play(beep.Seq(streamer, beep.Callback(func() {
-        done <- true
-    })))
-
-    go func() {
-        <-done
-        streamer.Close()
-    }()
-    return nil
+func initSpeaker(sampleRate beep.SampleRate) error {
+	var initErr error
+	speakerInitOnce.Do(func() {
+		speakerSampleRate = sampleRate
+		initErr = speaker.Init(speakerSampleRate, speakerSampleRate.N(time.Second/10))
+	})
+	return initErr
 }
 
-func PlayAudioSync(file string) error {
-    f, err := os.Open(file)
-    if err != nil {
-        return err
-    }
+func playAudio(filepath string, syncWait bool) error {
+	f, err := os.Open(filepath)
+	if err != nil {
+		return err
+	}
 
-    streamer, format, err := mp3.Decode(f)
-    if err != nil {
-        return err
-    }
+	streamer, format, err := mp3.Decode(f)
+	if err != nil {
+		f.Close()
+		return err
+	}
 
-    speaker.Init(beep.SampleRate(format.SampleRate), format.SampleRate.N(time.Second/10))
+	if err := initSpeaker(format.SampleRate); err != nil {
+		streamer.Close()
+		f.Close()
+		return err
+	}
 
-    done := make(chan bool)
-    speaker.Play(beep.Seq(streamer, beep.Callback(func() {
-        done <- true
-    })))
+	var resampled beep.Streamer = streamer
+	if format.SampleRate != speakerSampleRate {
+		resampled = beep.Resample(4, format.SampleRate, speakerSampleRate, streamer)
+	}
 
-    // Wait until playback is finished
-    <-done
-    streamer.Close()
+	done := make(chan struct{})
+	speaker.Play(beep.Seq(resampled, beep.Callback(func() {
+		close(done)
+	})))
 
-    return nil
+	cleanup := func() {
+		<-done
+		streamer.Close()
+		f.Close()
+	}
+
+	if syncWait {
+		cleanup()
+	} else {
+		go cleanup()
+	}
+
+	return nil
 }
 
+// PlayAudio starts playing the audio file asynchronously in the background.
+func PlayAudio(filepath string) error {
+	return playAudio(filepath, false)
+}
+
+// PlayAudioSync plays the audio file and blocks until playback finishes.
+func PlayAudioSync(filepath string) error {
+	return playAudio(filepath, true)
+}

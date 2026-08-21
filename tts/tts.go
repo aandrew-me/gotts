@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 )
 
 type Request struct {
@@ -18,12 +19,12 @@ type Request struct {
 
 func findVoiceIdByName(voiceName string) (string, error){
 	for _, voice := range Voices {
-		if voice.Name == voiceName {
+		if strings.EqualFold(voice.Name, voiceName) {
 			return voice.Id, nil
 		}
 	}
 
-	return "", errors.New("Couldn't find voice id")
+	return "", errors.New("couldn't find voice id")
 }
 
 func GenerateAudio(text string, voiceName string, filepath string) error {
